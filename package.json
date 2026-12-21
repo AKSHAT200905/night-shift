@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test sample-app/cart.test.ts test/*.test.ts",
     "hunt": "tsx src/cli.ts",
+    "night": "tsx src/night-cli.ts",
     "test:flaky": "node --test sample-app/flaky/*.ts",
     "start": "tsx quickstart.ts",
     "typecheck": "tsc --noEmit",

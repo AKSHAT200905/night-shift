@@ -108,7 +108,7 @@ export async function hashCode(dir: string): Promise<string> {
   return hash.digest('hex').slice(0, 12);
 }
 
-async function listTestFiles(dir: string): Promise<string[]> {
+export async function listTestFiles(dir: string): Promise<string[]> {
   const names = await readdir(dir);
   return names
     .filter((name) => name.endsWith('.ts'))
