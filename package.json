@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test sample-app/cart.test.ts test/*.test.ts",
+    "fix": "tsx src/fix-cli.ts",
     "hunt": "tsx src/cli.ts",
     "night": "tsx src/night-cli.ts",
     "test:flaky": "node --test sample-app/flaky/*.ts",

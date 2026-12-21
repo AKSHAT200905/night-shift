@@ -4,6 +4,8 @@ import type { ModelProvider } from '@future-agi/omega-core';
 import { analyse, readFinding, writeJsonAtomic } from './detective.ts';
 import type { TestExecutor } from './executor.ts';
 import { BudgetExhaustedError, GateInterruptedError, ModelGate } from './gate.ts';
+import { createFixer, listFindings } from './fixer.ts';
+import type { FixerOptions } from './fixer.ts';
 import { isFlaky, listTestFiles, runBatch } from './hunt.ts';
 import type { FileTally } from './hunt.ts';
 
@@ -38,6 +40,7 @@ export interface NightOptions {
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
   onLog?: (line: string) => void;
+  fixer?: Pick<FixerOptions, 'repoRoot' | 'tirionBin' | 'verifyRuns' | 'waitMs' | 'runTest' | 'worktreesDir'>;
 }
 
 export interface NightSummary {
@@ -193,6 +196,40 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
           },
         });
 
+  const fixer =
+    options.fixer === undefined
+      ? undefined
+      : createFixer({
+          ...options.fixer,
+          runsDir,
+          now,
+          sleep,
+          signal: options.signal,
+          deadline: () => state.endsAt,
+          log,
+        });
+  const attempted = new Set<string>();
+  let fixing: Promise<void> | undefined;
+  const scheduleFixes = (): void => {
+    if (fixer === undefined || fixing !== undefined || aborted()) return;
+    fixing = (async () => {
+      try {
+        for (const item of await listFindings(runsDir)) {
+          if (aborted()) break;
+          if (attempted.has(item.name)) continue;
+          attempted.add(item.name);
+          try {
+            await fixer.fix(item);
+          } catch (error) {
+            await log('fix-error', { name: item.name, message: redact(error instanceof Error ? error.message : String(error)) });
+          }
+        }
+      } finally {
+        fixing = undefined;
+      }
+    })();
+  };
+
   const investigate = async (tally: FileTally, mode: 'analyse' | 'refresh'): Promise<boolean> => {
     if (gate === undefined) return false;
     try {
@@ -250,6 +287,8 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     }
   };
 
+  scheduleFixes();
+
   while (!aborted() && now() < state.endsAt) {
     if (now() < state.nextBatchAt) {
       await wait(Math.min(state.nextBatchAt, state.endsAt) - now());
@@ -269,8 +308,11 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     });
     await beat();
     await detect();
+    scheduleFixes();
     await save();
   }
+
+  while (fixing !== undefined) await fixing;
 
   const finished = !aborted() && now() >= state.endsAt;
   state.finished = finished;
