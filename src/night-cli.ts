@@ -29,6 +29,7 @@ const summary = await runNight({
   provider,
   minutes,
   secrets: [apiKey],
+  report: true,
   fixer: {},
   signal: controller.signal,
   onLog: (line) => console.log(line),

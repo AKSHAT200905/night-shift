@@ -1,0 +1,19 @@
+{
+  "name": "date",
+  "test": "sample-app/flaky/date.test.ts",
+  "branch": "fix/date",
+  "worktree": "/home/akshat/night-shift/.omega/worktrees/date",
+  "rejections": [],
+  "diff": "diff --git a/sample-app/receipt.ts b/sample-app/receipt.ts\nindex 12e119c..192a43b 100644\n--- a/sample-app/receipt.ts\n+++ b/sample-app/receipt.ts\n@@ -9,6 +9,6 @@ export function currentSecond(): number {\n export async function issueReceipt(orderId: string): Promise<Receipt> {\n   const issuedAt = currentSecond();\n   await networkDelay(150, 350);\n-  const reference = `${orderId}-${currentSecond()}`;\n+  const reference = `${orderId}-${issuedAt}`;\n   return { orderId, issuedAt, reference };\n }\n",
+  "files": [
+    "sample-app/receipt.ts"
+  ],
+  "passes": 50,
+  "runs": 50,
+  "cartPassed": true,
+  "attempts": 1,
+  "status": "verified",
+  "commit": "2fe7f984748e8a6fcccdb5978faa4ee3ba671d68",
+  "durationMs": 42058,
+  "finishedAt": "2026-12-21T14:34:43.357Z"
+}

@@ -8,6 +8,7 @@ import { createFixer, listFindings } from './fixer.ts';
 import type { FixerOptions } from './fixer.ts';
 import { isFlaky, listTestFiles, runBatch } from './hunt.ts';
 import type { FileTally } from './hunt.ts';
+import { writeReport } from './reporter.ts';
 
 export const DEFAULT_MINUTES = 420;
 
@@ -36,6 +37,7 @@ export interface NightOptions {
   flakyDir?: string;
   runsDir?: string;
   secrets?: string[];
+  report?: boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
@@ -318,6 +320,19 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
   state.finished = finished;
   await save();
   await log(finished ? 'finish' : 'stopped', { batches: state.batches, calls: state.calls });
+  if (options.report === true) {
+    try {
+      const written = await writeReport({
+        runsDir,
+        provider: gate?.provider(),
+        redact,
+        calls: () => gate?.calls ?? 0,
+      });
+      await log('report', { file: written.file, opening: 'text' in written.opening ? 'written' : 'failed', calls: state.calls });
+    } catch (error) {
+      await log('report-error', { message: redact(error instanceof Error ? error.message : String(error)) });
+    }
+  }
   return {
     finished,
     batches: state.batches,
