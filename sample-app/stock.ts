@@ -10,9 +10,17 @@ export function getStock(sku: string): number {
   return levels.get(sku) ?? 0;
 }
 
+const locks = new Map<string, Promise<void>>();
+
 export async function adjustStock(sku: string, delta: number) {
-  await networkDelay(0, 20);
-  const current = getStock(sku);
-  await networkDelay(1, 4);
-  levels.set(sku, current + delta);
+  const prev = locks.get(sku) ?? Promise.resolve();
+  const run = prev.then(async () => {
+    await networkDelay(0, 20);
+    const current = getStock(sku);
+    await networkDelay(1, 4);
+    levels.set(sku, current + delta);
+  });
+  const tail = run.catch(() => {});
+  locks.set(sku, tail);
+  return run;
 }
