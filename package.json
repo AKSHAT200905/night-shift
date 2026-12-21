@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test sample-app/cart.test.ts",
+    "test": "node --test sample-app/cart.test.ts test/*.test.ts",
+    "hunt": "tsx src/cli.ts",
     "test:flaky": "node --test sample-app/flaky/*.ts",
     "start": "tsx quickstart.ts",
     "typecheck": "tsc --noEmit",
@@ -14,7 +15,9 @@
     "prepack": "npm run check:scaffold"
   },
   "dependencies": {
-    "@future-agi/omega-core": "1.9.0"
+    "@future-agi/omega-core": "^1.9.0",
+    "@future-agi/omega-memory": "^1.9.0",
+    "@future-agi/omega-sdk": "^1.9.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.21",
