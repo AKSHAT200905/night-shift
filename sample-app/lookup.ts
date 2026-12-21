@@ -16,11 +16,5 @@ export async function lookupProduct(id: string): Promise<Product> {
 }
 
 export async function lookupAll(ids: string[]): Promise<Product[]> {
-  const found: Product[] = [];
-  await Promise.all(
-    ids.map(async id => {
-      found.push(await lookupProduct(id));
-    }),
-  );
-  return found;
+  return Promise.all(ids.map(id => lookupProduct(id)));
 }
