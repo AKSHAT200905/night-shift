@@ -1,0 +1,19 @@
+{
+  "test": "sample-app/flaky/date.test.ts",
+  "cause": "The test compares the issue second captured at the start of issueReceipt against a second call to currentSecond after a network delay, which can cross a second boundary.",
+  "evidence": [
+    "const issuedAt = currentSecond();",
+    "await networkDelay(150, 350);",
+    "const reference = `${orderId}-${currentSecond()}`;",
+    "assert.strictEqual(receipt.reference, `order-17-${receipt.issuedAt}`);"
+  ],
+  "suggestedFix": "Change the assertion to check that the reference uses receipt.issuedAt instead of making a second call to currentSecond, or mock the clock/time function.",
+  "analysedAt": "2026-12-21T13:51:43.610Z",
+  "failuresSeen": 2,
+  "passesSeen": 3,
+  "analyses": 1,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/receipt.ts"
+  ]
+}

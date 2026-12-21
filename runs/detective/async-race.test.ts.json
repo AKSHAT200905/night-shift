@@ -1,0 +1,18 @@
+{
+  "test": "sample-app/flaky/async-race.test.ts",
+  "cause": "Race condition caused by read-modify-write without atomicity on shared state",
+  "evidence": [
+    "const current = getStock(sku);",
+    "await networkDelay(1, 4);",
+    "levels.set(sku, current + delta);"
+  ],
+  "suggestedFix": "Use an atomic update operation or mutex lock in adjustStock to prevent concurrent read-modify-write interleaving.",
+  "analysedAt": "2026-12-21T13:51:26.855Z",
+  "failuresSeen": 1,
+  "passesSeen": 4,
+  "analyses": 1,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/stock.ts"
+  ]
+}
