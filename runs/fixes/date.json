@@ -15,5 +15,9 @@
   "status": "verified",
   "commit": "5ca6beee73d0d7083893696695aaa28af4d3de21",
   "durationMs": 45413,
-  "finishedAt": "2026-12-21T14:50:47.168Z"
+  "finishedAt": "2026-12-21T14:50:47.168Z",
+  "afterFix": {
+    "runs": 50,
+    "failures": 0
+  }
 }
