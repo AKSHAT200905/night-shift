@@ -134,6 +134,22 @@ describe('fixer and verifier', () => {
     assert.ok(saved.commit);
   });
 
+  it('reads the tirion provider profile and model from the environment', async () => {
+    process.env.NIGHT_SHIFT_TIRION_PROFILE = 'other-profile';
+    process.env.NIGHT_SHIFT_TIRION_MODEL = 'other-model';
+    try {
+      const ws = await setup([fixValue]);
+      await ws.fixer.fix(ws.item);
+      const [call] = await ws.calls();
+      const { argv } = call;
+      assert.strictEqual(argv[argv.indexOf('--build-provider-profile') + 1], 'other-profile');
+      assert.strictEqual(argv[argv.indexOf('--build-base-model') + 1], 'other-model');
+    } finally {
+      delete process.env.NIGHT_SHIFT_TIRION_PROFILE;
+      delete process.env.NIGHT_SHIFT_TIRION_MODEL;
+    }
+  });
+
   it('never redoes a verified fix', async () => {
     const ws = await setup([fixValue]);
     await ws.fixer.fix(ws.item);
