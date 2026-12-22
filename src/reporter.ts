@@ -326,6 +326,27 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
   };
 }
 
+export function failedModelCalls(facts: Facts): number {
+  return facts.errors.filter((item) => item.kind === 'model-error').length;
+}
+
+export function successfulModelCalls(facts: Facts): number {
+  return Math.max(0, facts.modelCalls - failedModelCalls(facts));
+}
+
+export function errorsByKind(facts: Facts): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const item of facts.errors) counts[item.kind] = (counts[item.kind] ?? 0) + 1;
+  return counts;
+}
+
+export function overclaimsSuccess(opening: string, facts: Facts): boolean {
+  if (facts.errors.length === 0) return false;
+  const allNearSuccess = /\ball\b(?:\W+\w+){0,4}?\W+(?:success|successful|successfully|completed)\b/i;
+  const successNearAll = /\b(?:success|successful|successfully|completed)\b(?:\W+\w+){0,4}?\W+all\b/i;
+  return allNearSuccess.test(opening) || successNearAll.test(opening) || /\bno errors\b/i.test(opening);
+}
+
 export function modelFacts(facts: Facts): Record<string, unknown> {
   return {
     outcome: facts.outcome,
@@ -334,7 +355,9 @@ export function modelFacts(facts: Facts): Record<string, unknown> {
     started: ist(facts.startedAt),
     batches: facts.batches,
     testRuns: facts.testRuns,
-    modelCalls: facts.modelCalls,
+    successfulModelCalls: successfulModelCalls(facts),
+    failedModelCalls: failedModelCalls(facts),
+    errorsByKind: errorsByKind(facts),
     flakyTestCount: facts.flaky.length,
     flakyTests: facts.flaky.map((item) => ({ name: item.name, failureRatePercent: item.failureRatePercent })),
     fixesVerifiedCount: facts.verified.length,
@@ -359,6 +382,7 @@ const INSTRUCTIONS = [
   'You receive a JSON object of facts. Use only those facts.',
   'Every number you write must appear in the facts, written as digits exactly as given. Do not add, subtract, round or derive numbers.',
   'If you are unsure of a number, leave it out. Never invent causes, names or events.',
+  'The facts give successfulModelCalls, failedModelCalls and errorsByKind separately. Never say everything succeeded when anything failed.',
 ].join(' ');
 
 function numbersIn(value: string): string[] {
@@ -405,6 +429,7 @@ export async function writeOpening(provider: ModelProvider, facts: Facts, redact
     if (words > OPENING_WORD_LIMIT) throw new Error(`opening dropped: ${words} words, limit is ${OPENING_WORD_LIMIT}`);
     const unknown = unknownNumbers(opening, facts);
     if (unknown.length > 0) throw new Error(`opening dropped: it states numbers not in the facts (${unknown.join(', ')})`);
+    if (overclaimsSuccess(opening, facts)) throw new Error('opening dropped: it claims success although errors were logged');
     return { text: opening };
   } catch (error) {
     return { failed: flat(redact(error instanceof Error ? error.message : String(error))) };

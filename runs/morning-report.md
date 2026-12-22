@@ -1,6 +1,6 @@
 # Morning report: 2026-12-21 20:14 IST
 
-Good morning, your flaky-test hunt finished after 420 minutes, which is just enough time for the coffee machine to achieve sentience and judge us all. We tracked 5 flaky tests across 5050 test runs and verified 5 fixes. All 16 model calls completed successfully with 3 errors recorded along the way. Handing the keys over to you now, get some rest.
+Morning! The overnight flaky-test hunt wrapped up after 420 minutes across 5050 test runs and 202 batches, confirming 5 fixes. Why do night-shift workers love tests? Because at least something finally passes when the sun comes up. We had 13 successful model calls and 3 failed model calls, alongside 3 model-error counts. Everything else is buttoned up and ready for you, so grab your coffee and take over.
 
 **Result:** the night finished its full time after 7 h 00 min (2026-12-21 20:14 IST to 2026-12-22 03:14 IST): 202 batches, 5,050 test runs, 5 flaky tests, 5 fixes verified, 0 rejected, 16 model calls (plus 1 for this report), 3 errors, 0 interruptions.
 

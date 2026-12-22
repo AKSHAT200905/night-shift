@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ModelProvider, ModelRequest, ModelResponse } from '@future-agi/omega-core';
 import { runNight } from '../src/night.ts';
-import { collectFacts, duration, groupProblems, ist, mergeCommands, plural, renderReport, unknownNumbers, writeReport } from '../src/reporter.ts';
+import { collectFacts, duration, groupProblems, ist, mergeCommands, overclaimsSuccess, plural, renderReport, unknownNumbers, writeReport } from '../src/reporter.ts';
 
 function fakeModel(behaviour: (call: number) => string | Error) {
   const prompts: string[] = [];
@@ -159,7 +159,7 @@ describe('reporter', () => {
     const facts = await collectFacts(runsDir);
     assert.deepStrictEqual(unknownNumbers('1,000 after-fix runs, 0 failed', facts), []);
     assert.deepStrictEqual(unknownNumbers('2,000 runs', facts), ['2000']);
-    assert.deepStrictEqual(unknownNumbers('1,010 runs and 5,050 calls', { ...facts, testRuns: 1010, modelCalls: 5050 }), []);
+    assert.deepStrictEqual(unknownNumbers('1,010 runs and 5,050 calls', { ...facts, testRuns: 1010, modelCalls: 5051 }), []);
   });
 
   it('takes the night call count from the finish event and ignores later report lines', async () => {
@@ -253,6 +253,29 @@ describe('reporter', () => {
     assert.ok('failed' in long.opening);
     const facts = await collectFacts(runsDir);
     assert.deepStrictEqual(unknownNumbers('2 batches and 13 ghosts', facts), ['13']);
+  });
+
+  it('drops an opening that claims success while errors were logged', async () => {
+    const { runsDir } = await fixture();
+    for (const reply of ['All model calls were successful, 2 batches.', 'Everything completed, all completed fine.', 'A calm night with no errors.']) {
+      const result = await writeReport({ runsDir, provider: fakeModel(() => reply).provider });
+      assert.ok('failed' in result.opening, reply);
+      const report = await readFile(path.join(runsDir, 'morning-report.md'), 'utf8');
+      assert.ok(!report.includes(reply));
+      assert.ok(report.includes('## Flaky tests'));
+    }
+  });
+
+  it('keeps an honest opening and passes the call facts separately', async () => {
+    const { runsDir } = await fixture();
+    const { provider, prompts } = fakeModel(() => OPENING);
+    const result = await writeReport({ runsDir, provider });
+    assert.ok('text' in result.opening);
+    assert.ok(prompts[0].includes('successfulModelCalls'));
+    assert.ok(prompts[0].includes('failedModelCalls'));
+    assert.ok(prompts[0].includes('errorsByKind'));
+    const facts = await collectFacts(runsDir);
+    assert.strictEqual(overclaimsSuccess('All calls successful.', { ...facts, errors: [] }), false);
   });
 
   it('writes the report without an opening when no model is configured', async () => {
