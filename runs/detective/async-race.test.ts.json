@@ -1,0 +1,18 @@
+{
+  "test": "sample-app/flaky/async-race.test.ts",
+  "cause": "Race condition caused by concurrent read-modify-write operations where both adjustStock calls read the initial stock level before either writes back, leading to a lost update",
+  "evidence": [
+    "const current = getStock(sku);",
+    "levels.set(sku, current + delta);",
+    "actual: 96"
+  ],
+  "suggestedFix": "Use a mutex or atomic update function to ensure stock adjustments are serialized properly.",
+  "analysedAt": "2026-12-21T20:49:19.153Z",
+  "failuresSeen": 264,
+  "passesSeen": 616,
+  "analyses": 3,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/stock.ts"
+  ]
+}

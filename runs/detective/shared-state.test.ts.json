@@ -1,0 +1,18 @@
+{
+  "test": "sample-app/flaky/shared-state.test.ts",
+  "cause": "Concurrent tests are sharing the same module-level global cart state in shared-cart.ts and interfering with each other's asynchronous calls.",
+  "evidence": [
+    "let lines: CartLine[] = [];",
+    "describe('carts of two customers', { concurrency: true }, () => {"
+  ],
+  "suggestedFix": "Remove the concurrency option from the test suite or refactor shared-cart.ts to manage per-customer cart instances instead of a shared module-level variable.",
+  "analysedAt": "2026-12-21T18:48:45.164Z",
+  "failuresSeen": 155,
+  "passesSeen": 435,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/shared-cart.ts",
+    "/home/akshat/night-shift/sample-app/network.ts"
+  ]
+}

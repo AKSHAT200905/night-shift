@@ -1,0 +1,19 @@
+{
+  "name": "random-order",
+  "test": "sample-app/flaky/random-order.test.ts",
+  "branch": "fix/random-order",
+  "worktree": "/home/akshat/night-shift/.omega/worktrees/random-order",
+  "rejections": [],
+  "diff": "diff --git a/sample-app/lookup.ts b/sample-app/lookup.ts\nindex 94dfa3a..e1ded3a 100644\n--- a/sample-app/lookup.ts\n+++ b/sample-app/lookup.ts\n@@ -16,11 +16,5 @@ export async function lookupProduct(id: string): Promise<Product> {\n }\n \n export async function lookupAll(ids: string[]): Promise<Product[]> {\n-  const found: Product[] = [];\n-  await Promise.all(\n-    ids.map(async id => {\n-      found.push(await lookupProduct(id));\n-    }),\n-  );\n-  return found;\n+  return Promise.all(ids.map(id => lookupProduct(id)));\n }\n",
+  "files": [
+    "sample-app/lookup.ts"
+  ],
+  "passes": 50,
+  "runs": 50,
+  "cartPassed": true,
+  "attempts": 1,
+  "status": "verified",
+  "commit": "2932e9bcd45a8bdfe4e1c3fc1599abb704af0c07",
+  "durationMs": 26676,
+  "finishedAt": "2026-12-21T14:51:13.847Z"
+}

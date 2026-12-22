@@ -1,0 +1,19 @@
+{
+  "name": "shared-state",
+  "test": "sample-app/flaky/shared-state.test.ts",
+  "branch": "fix/shared-state",
+  "worktree": "/home/akshat/night-shift/.omega/worktrees/shared-state",
+  "rejections": [],
+  "diff": "diff --git a/sample-app/shared-cart.ts b/sample-app/shared-cart.ts\nindex 74b2b6a..175616d 100644\n--- a/sample-app/shared-cart.ts\n+++ b/sample-app/shared-cart.ts\n@@ -1,22 +1,26 @@\n+import { AsyncLocalStorage } from 'node:async_hooks';\n import { networkDelay } from './network.ts';\n \n export type CartLine = { sku: string; price: number };\n \n-let lines: CartLine[] = [];\n+const store = new AsyncLocalStorage<{ lines: CartLine[] }>();\n+const fallback = { lines: [] as CartLine[] };\n+const current = () => store.getStore() ?? fallback;\n \n+// Each async context that calls resetCart() gets its own isolated cart.\n export function resetCart() {\n-  lines = [];\n+  store.enterWith({ lines: [] });\n }\n \n export async function addLine(line: CartLine) {\n   await networkDelay(1, 8);\n-  lines.push(line);\n+  current().lines.push(line);\n }\n \n export function cartSkus(): string[] {\n-  return lines.map(l => l.sku);\n+  return current().lines.map(l => l.sku);\n }\n \n export function cartTotal(): number {\n-  return lines.reduce((sum, l) => sum + l.price, 0);\n+  return current().lines.reduce((sum, l) => sum + l.price, 0);\n }\n",
+  "files": [
+    "sample-app/shared-cart.ts"
+  ],
+  "passes": 50,
+  "runs": 50,
+  "cartPassed": true,
+  "attempts": 1,
+  "status": "verified",
+  "commit": "ad9a4041f3f684298f554f3f4c0763c55eab8545",
+  "durationMs": 34277,
+  "finishedAt": "2026-12-21T14:52:01.961Z"
+}

@@ -1,0 +1,19 @@
+{
+  "test": "sample-app/flaky/date.test.ts",
+  "cause": "Calling currentSecond() twice across a network delay allows the clock to tick over to the next second before the reference string is constructed.",
+  "evidence": [
+    "const issuedAt = currentSecond();",
+    "await networkDelay(150, 350);",
+    "const reference = `${orderId}-${currentSecond()}`;",
+    "assert.strictEqual(receipt.reference, `order-17-${receipt.issuedAt}`);"
+  ],
+  "suggestedFix": "Update issueReceipt to use the captured issuedAt value for the reference string instead of calling currentSecond() again.",
+  "analysedAt": "2026-12-21T16:45:54.318Z",
+  "failuresSeen": 78,
+  "passesSeen": 217,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/receipt.ts"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "test": "sample-app/flaky/timing.test.ts",
+  "cause": "The export job uses a random network delay between 20ms and 105ms, but the test waits for a fixed duration of 80ms, causing assertions to fail when the random delay exceeds 80ms.",
+  "evidence": [
+    "const finished = networkDelay(20, 105).then(() => {",
+    "await sleep(80);",
+    "assert.ok(job.isDone());"
+  ],
+  "suggestedFix": "Await `job.finished` instead of using a fixed `sleep(80)` duration to wait for the export job to complete.",
+  "analysedAt": "2026-12-21T19:48:57.743Z",
+  "failuresSeen": 222,
+  "passesSeen": 513,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/export-job.ts"
+  ]
+}
