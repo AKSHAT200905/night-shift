@@ -85,6 +85,15 @@ describe('detective', () => {
     assert.ok(Date.now() - started < 2000);
   });
 
+  it('keeps a valid shortCause and shortens an invalid one to 15 words', () => {
+    const ok = parseDiagnosis('{"cause":"c","shortCause":"Shared state leaks.","evidence":["e"],"suggestedFix":"f"}');
+    assert.strictEqual(ok.shortCause, 'Shared state leaks.');
+    const words = Array.from({ length: 30 }, (_, i) => `w${i}`).join(' ');
+    const cut = parseDiagnosis(JSON.stringify({ cause: words, shortCause: words, evidence: ['e'], suggestedFix: 'f' }));
+    assert.strictEqual(cut.shortCause.split(' ').length, 15);
+    assert.ok(cut.shortCause.endsWith('.'));
+  });
+
   it('rejects replies without the required fields', () => {
     assert.throws(() => parseDiagnosis('nothing'));
     assert.throws(() => parseDiagnosis('{"cause":"x"}'));
@@ -105,6 +114,7 @@ describe('detective', () => {
     assert.ok(calls[0].prompt.includes('MARKER_FROM_LIB'));
     assert.ok(calls[0].prompt.includes('UNIQUE_FAILURE_TEXT'));
     assert.strictEqual(finding.cause, 'shared state');
+    assert.strictEqual(finding.shortCause, 'shared state.');
     const saved = await readFinding(ws.runsDir, testFile);
     assert.deepStrictEqual(saved?.evidence, ['let total = 0']);
     assert.strictEqual(saved?.suggestedFix, 'reset it');

@@ -9,9 +9,12 @@ export const DETECTIVE_MODEL = 'google:gemini-3.5-flash-lite';
 const SOURCE_LIMIT = 20_000;
 const IMPORT_PATTERN = /(?:from|import)\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g;
 
+export const SHORT_CAUSE_WORDS = 15;
+
 export interface Finding {
   test: string;
   cause: string;
+  shortCause: string;
   evidence: string[];
   suggestedFix: string;
   analysedAt: string;
@@ -24,6 +27,7 @@ export interface Finding {
 
 export interface Diagnosis {
   cause: string;
+  shortCause: string;
   evidence: string[];
   suggestedFix: string;
 }
@@ -43,6 +47,7 @@ const INSTRUCTIONS = [
   'Explain why the test passes on some runs and fails on others.',
   'Reply with one JSON object and nothing else, with exactly these keys:',
   '"cause": a short string naming the root cause,',
+  `"shortCause": the cause as one complete sentence of at most ${SHORT_CAUSE_WORDS} words,`,
   '"evidence": an array of short strings quoting the lines of code or output that support the cause,',
   '"suggestedFix": a short string describing the change that makes the test deterministic.',
 ].join(' ');
@@ -125,6 +130,20 @@ function asText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
+export function cutCause(value: string, maxWords = SHORT_CAUSE_WORDS): string {
+  const clean = value.replace(/\s+/g, ' ').trim();
+  const stop = clean.search(/[.!?](\s|$)/);
+  const sentence = stop === -1 ? clean : clean.slice(0, stop + 1);
+  const words = sentence.split(' ').filter((word) => word !== '');
+  if (words.length <= maxWords) return sentence;
+  return `${words.slice(0, maxWords).join(' ').replace(/[\s,;:\-]+$/, '')}.`;
+}
+
+export function isShortCause(value: string): boolean {
+  const clean = value.trim();
+  return /[.!?]$/.test(clean) && cutCause(clean) === clean;
+}
+
 export function parseDiagnosis(content: string): Diagnosis {
   const start = content.indexOf('{');
   const end = content.lastIndexOf('}');
@@ -138,7 +157,10 @@ export function parseDiagnosis(content: string): Diagnosis {
   if (cause === undefined || suggestedFix === undefined || evidence.length === 0) {
     throw new Error('model reply lacks cause, evidence or suggestedFix');
   }
-  return { cause, evidence, suggestedFix };
+  const given = asText(raw.shortCause);
+  let shortCause = given !== undefined && isShortCause(given) ? given : cutCause(cause);
+  if (!/[.!?]$/.test(shortCause)) shortCause = `${shortCause}.`;
+  return { cause, shortCause, evidence, suggestedFix };
 }
 
 export async function analyse(options: AnalyseOptions): Promise<Finding> {

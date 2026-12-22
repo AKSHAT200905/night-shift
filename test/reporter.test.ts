@@ -159,6 +159,50 @@ describe('reporter', () => {
     const facts = await collectFacts(runsDir);
     assert.deepStrictEqual(unknownNumbers('1,000 after-fix runs, 0 failed', facts), []);
     assert.deepStrictEqual(unknownNumbers('2,000 runs', facts), ['2000']);
+    assert.deepStrictEqual(unknownNumbers('1,010 runs and 5,050 calls', { ...facts, testRuns: 1010, modelCalls: 5050 }), []);
+  });
+
+  it('takes the night call count from the finish event and ignores later report lines', async () => {
+    const { runsDir } = await fixture();
+    const file = path.join(runsDir, 'night.jsonl');
+    await writeFile(file, `${await readFile(file, 'utf8')}${JSON.stringify({ ts: '2026-12-21T06:01:00.000Z', event: 'report', calls: 6 })}\n`);
+    assert.strictEqual((await collectFacts(runsDir)).modelCalls, 5);
+    await writeFile(path.join(runsDir, 'night-state.json'), JSON.stringify({ calls: 99 }));
+    assert.strictEqual((await collectFacts(runsDir)).modelCalls, 5);
+  });
+
+  it('counts calls from start to the last event when there is no finish', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'report-nofinish-'));
+    const runsDir = path.join(root, 'runs');
+    await mkdir(runsDir, { recursive: true });
+    const lines = [
+      { ts: '2026-12-20T23:00:00.000Z', event: 'start', calls: 2 },
+      { ts: '2026-12-20T23:05:00.000Z', event: 'analysed', calls: 5 },
+      { ts: '2026-12-20T23:06:00.000Z', event: 'report', calls: 9 },
+    ];
+    await writeFile(path.join(runsDir, 'night.jsonl'), `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    assert.strictEqual((await collectFacts(runsDir)).modelCalls, 3);
+  });
+
+  it('uses shortCause when valid and otherwise cuts the cause at a sentence or word', async () => {
+    const { runsDir } = await fixture();
+    const finding = path.join(runsDir, 'detective', 'date.test.ts.json');
+    const base = { test: 'sample-app/flaky/date.test.ts', evidence: [], suggestedFix: '', failuresSeen: 3, passesSeen: 7 };
+    await writeFile(finding, JSON.stringify({ ...base, cause: 'long cause here', shortCause: 'The clock moves between runs.' }));
+    let report = renderReport(await collectFacts(runsDir), { text: OPENING });
+    assert.ok(report.includes('| date | The clock moves between runs. |'));
+    const long = 'The test reads the wall clock twice and compares the two readings which can differ across a second boundary so it fails sometimes';
+    await writeFile(finding, JSON.stringify({ ...base, cause: `${long}. Second sentence.` }));
+    report = renderReport(await collectFacts(runsDir), { text: OPENING });
+    assert.ok(report.includes('| date | The test reads the wall clock twice and compares the two readings which can differ. |'));
+    await writeFile(finding, JSON.stringify({ ...base, cause: 'Short one. Another one.', shortCause: 'one. two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen' }));
+    report = renderReport(await collectFacts(runsDir), { text: OPENING });
+    assert.ok(report.includes('| date | Short one. |'));
+  });
+
+  it('formats numbers of 1,000 or more with commas', () => {
+    assert.strictEqual(plural(5050, 'model call', 'model calls'), '5,050 model calls');
+    assert.strictEqual(plural(999, 'batch', 'batches'), '999 batches');
   });
 
   it('formats times in IST', () => {

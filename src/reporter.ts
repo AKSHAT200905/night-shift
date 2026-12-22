@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { OmegaRuntime, ProviderRegistry } from '@future-agi/omega-core';
 import type { AgentSpec, ModelProvider, ModelRequest, ModelResponse } from '@future-agi/omega-core';
-import { DETECTIVE_MODEL, readFinding } from './detective.ts';
+import { cutCause, DETECTIVE_MODEL, isShortCause, readFinding } from './detective.ts';
 import type { Finding } from './detective.ts';
 import { findingName, readFixRecord } from './fixer.ts';
 import type { FixRecord } from './fixer.ts';
@@ -26,6 +26,7 @@ export interface FlakyFact {
   failures: number;
   failureRatePercent: number;
   cause?: string;
+  shortCause?: string;
   afterRuns: number;
   afterFailures: number;
   fix?: { status: 'verified' | 'rejected'; passes: number; runs: number; branch: string; reason?: string; inNight: boolean; regressed: boolean };
@@ -111,7 +112,7 @@ function flat(value: string, limit = MESSAGE_LIMIT): string {
 }
 
 export function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${number(count)} ${count === 1 ? one : many}`;
 }
 
 function waitText(ms: unknown): string {
@@ -133,11 +134,9 @@ function plainDetail(value: string, limit = 100): string {
   return /^[{[]/.test(clean) ? '' : clean;
 }
 
-function shortSentence(value: string, limit = 140): string {
-  const clean = flat(value, 1000);
-  const stop = clean.search(/[.!?](\s|$)/);
-  const sentence = stop === -1 ? clean : clean.slice(0, stop + 1);
-  return sentence.length > limit ? `${sentence.slice(0, limit - 3).trimEnd()}...` : sentence;
+function shortCauseText(shortCause: string | undefined, cause: string | undefined): string {
+  if (shortCause !== undefined && isShortCause(shortCause)) return shortCause.trim();
+  return cutCause(cause ?? 'not diagnosed');
 }
 
 function number(value: number): string {
@@ -227,8 +226,13 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
     }
   }
 
-  const callLine = [...night].reverse().find((line) => typeof line.calls === 'number');
-  const modelCalls = typeof callLine?.calls === 'number' ? callLine.calls : 0;
+  const finishLine = [...night].reverse().find((line) => line.event === 'finish' && typeof line.calls === 'number');
+  let modelCalls = 0;
+  if (typeof finishLine?.calls === 'number') modelCalls = finishLine.calls;
+  else {
+    const counted = night.filter((line) => line.event !== 'report' && typeof line.calls === 'number').map((line) => line.calls as number);
+    if (counted.length > 0) modelCalls = Math.max(0, counted[counted.length - 1] - counted[0]);
+  }
 
   const afterFix = new Map<string, { runs: number; failures: number }>();
   for (const line of night) {
@@ -262,6 +266,7 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
       failures: tally.failures,
       failureRatePercent: percent(tally.failures, tally.passes),
       cause: finding?.cause,
+      shortCause: finding?.shortCause,
       afterRuns: afterFix.get(name)?.runs ?? 0,
       afterFailures: afterFix.get(name)?.failures ?? 0,
       fix:
@@ -456,11 +461,11 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): 
   else {
     out.push('| Test | Cause | Failure rate before | After-fix runs and failures overnight | Branch |', '| --- | --- | --- | --- | --- |');
     for (const item of facts.flaky) {
-      const before = `${item.failureRatePercent}% (${item.failures} of ${item.failures + item.passes} runs failed)`;
+      const before = `${item.failureRatePercent}% (${number(item.failures)} of ${number(item.failures + item.passes)} runs failed)`;
       let after = 'no fix';
       if (item.fix?.status === 'verified') after = `${number(item.afterFailures)} of ${number(item.afterRuns)} failed`;
       else if (item.fix?.status === 'rejected') after = 'fix rejected';
-      out.push(`| ${cell(item.name)} | ${cell(shortSentence(item.cause ?? 'not diagnosed'))} | ${cell(before)} | ${cell(after)} | ${cell(item.fix?.branch ?? 'none')} |`);
+      out.push(`| ${cell(item.name)} | ${cell(shortCauseText(item.shortCause, item.cause))} | ${cell(before)} | ${cell(after)} | ${cell(item.fix?.branch ?? 'none')} |`);
     }
     out.push('');
   }
