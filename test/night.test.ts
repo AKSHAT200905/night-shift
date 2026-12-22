@@ -77,6 +77,14 @@ describe('detective', () => {
     assert.deepStrictEqual(importPaths("import a from './a.ts';\nimport b from 'node:fs';\nimport c from '../c.ts';"), ['./a.ts', '../c.ts']);
   });
 
+  it('handles very long input in linear time', () => {
+    const long = `import${' '.repeat(200_000)}x ${'from '.repeat(50_000)}`;
+    const started = Date.now();
+    assert.deepStrictEqual(importPaths(long), []);
+    assert.deepStrictEqual(importPaths(`import${' '.repeat(100_000)}( './a.ts'`), ['./a.ts']);
+    assert.ok(Date.now() - started < 2000);
+  });
+
   it('rejects replies without the required fields', () => {
     assert.throws(() => parseDiagnosis('nothing'));
     assert.throws(() => parseDiagnosis('{"cause":"x"}'));

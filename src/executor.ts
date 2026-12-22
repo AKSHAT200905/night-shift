@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { nodeBin } from './bin.ts';
 
 export interface ExecutionResult {
   ok: boolean;
@@ -11,7 +12,7 @@ const OUTPUT_LIMIT = 2000;
 
 export const nodeTestExecutor: TestExecutor = (file) =>
   new Promise((resolve) => {
-    execFile('node', ['--test', file], { timeout: 60_000, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
+    execFile(nodeBin(), ['--test', file], { timeout: 60_000, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
       const combined = `${stdout}${stderr}`;
       resolve({
         ok: error === null,

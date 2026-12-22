@@ -7,7 +7,7 @@ import type { FileTally } from './hunt.ts';
 export const DETECTIVE_MODEL = 'google:gemini-3.5-flash-lite';
 
 const SOURCE_LIMIT = 20_000;
-const IMPORT_PATTERN = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+const IMPORT_PATTERN = /(?:from|import)\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g;
 
 export interface Finding {
   test: string;

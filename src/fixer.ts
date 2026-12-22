@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { tirionBin as defaultTirionBin } from './bin.ts';
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeJsonAtomic } from './detective.ts';
@@ -186,7 +187,7 @@ export function createFixer(options: FixerOptions = {}): Fixer {
   const repoRoot = path.resolve(options.repoRoot ?? process.cwd());
   const runsDir = path.resolve(repoRoot, options.runsDir ?? 'runs');
   const worktreesDir = path.resolve(repoRoot, options.worktreesDir ?? '.omega/worktrees');
-  const tirionBin = options.tirionBin ?? 'tirion';
+  const tirionBin = options.tirionBin ?? defaultTirionBin();
   const maxAttempts = options.maxAttempts ?? MAX_ATTEMPTS;
   const waitMs = options.waitMs ?? INFRA_WAIT_MS;
   const now = options.now ?? Date.now;

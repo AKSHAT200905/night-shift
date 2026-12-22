@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { nodeBin } from './bin.ts';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { git } from './git.ts';
@@ -17,7 +18,7 @@ export const nodeTestRunner: TestRunner = (cwd, file) =>
   new Promise((resolve) => {
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    execFile('node', ['--test', file], { cwd, env, timeout: 60_000, maxBuffer: 4_000_000 }, (error) => {
+    execFile(nodeBin(), ['--test', file], { cwd, env, timeout: 60_000, maxBuffer: 4_000_000 }, (error) => {
       resolve(error === null);
     });
   });
