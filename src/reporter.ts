@@ -342,9 +342,37 @@ export function errorsByKind(facts: Facts): Record<string, number> {
 
 export function overclaimsSuccess(opening: string, facts: Facts): boolean {
   if (facts.errors.length === 0) return false;
-  const allNearSuccess = /\ball\b(?:\W+\w+){0,4}?\W+(?:success|successful|successfully|completed)\b/i;
-  const successNearAll = /\b(?:success|successful|successfully|completed)\b(?:\W+\w+){0,4}?\W+all\b/i;
-  return allNearSuccess.test(opening) || successNearAll.test(opening) || /\bno errors\b/i.test(opening);
+  const words = wordTokens(opening.toLowerCase());
+  const isSuccess = (word: string): boolean => SUCCESS_WORDS.includes(word);
+  for (let i = 0; i < words.length; i++) {
+    const reach = Math.min(words.length - 1, i + 5);
+    for (let j = i + 1; j <= reach; j++) {
+      if (words[i] === 'all' && isSuccess(words[j])) return true;
+      if (isSuccess(words[i]) && words[j] === 'all') return true;
+    }
+    if (words[i] === 'no' && words[i + 1] === 'errors') return true;
+  }
+  return false;
+}
+
+const SUCCESS_WORDS = ['success', 'successful', 'successfully', 'completed'];
+
+function isWordChar(char: string): boolean {
+  return (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char === '_';
+}
+
+function wordTokens(text: string): string[] {
+  const tokens: string[] = [];
+  let start = -1;
+  for (let i = 0; i <= text.length; i++) {
+    const inWord = i < text.length && isWordChar(text[i]);
+    if (inWord && start === -1) start = i;
+    if (!inWord && start !== -1) {
+      tokens.push(text.slice(start, i));
+      start = -1;
+    }
+  }
+  return tokens;
 }
 
 export function modelFacts(facts: Facts): Record<string, unknown> {

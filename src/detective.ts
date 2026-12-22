@@ -7,7 +7,44 @@ import type { FileTally } from './hunt.ts';
 export const DETECTIVE_MODEL = 'google:gemini-3.5-flash-lite';
 
 const SOURCE_LIMIT = 20_000;
-const IMPORT_PATTERN = /(?:from|import)\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g;
+const IMPORT_KEYWORDS = ['from', 'import'];
+
+function isSpace(char: string | undefined): boolean {
+  return char !== undefined && char.trim() === '';
+}
+
+function isQuote(char: string | undefined): boolean {
+  return char === "'" || char === '"';
+}
+
+function readImportAt(source: string, keywordEnd: number): { path: string; end: number } | undefined {
+  let pos = keywordEnd;
+  while (isSpace(source[pos])) pos++;
+  if (source[pos] === '(') {
+    pos++;
+    while (isSpace(source[pos])) pos++;
+  }
+  if (!isQuote(source[pos])) return undefined;
+  pos++;
+  const start = pos;
+  let dots = 0;
+  while (source[pos] === '.' && dots < 2) {
+    dots++;
+    pos++;
+  }
+  if (dots === 0 || source[pos] !== '/') return undefined;
+  pos++;
+  const bodyStart = pos;
+  while (pos < source.length && !isQuote(source[pos])) pos++;
+  if (pos === bodyStart || pos >= source.length) return undefined;
+  return { path: source.slice(start, pos), end: pos + 1 };
+}
+
+function trimTrailingPunctuation(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === ',' || value[end - 1] === ';' || value[end - 1] === ':' || value[end - 1] === '-' || isSpace(value[end - 1]))) end--;
+  return value.slice(0, end);
+}
 
 export const SHORT_CAUSE_WORDS = 15;
 
@@ -74,8 +111,16 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 
 export function importPaths(source: string): string[] {
   const found: string[] = [];
-  for (const match of source.matchAll(IMPORT_PATTERN)) {
-    if (!found.includes(match[1])) found.push(match[1]);
+  let index = 0;
+  while (index < source.length) {
+    const keyword = IMPORT_KEYWORDS.find((word) => source.startsWith(word, index));
+    const read = keyword === undefined ? undefined : readImportAt(source, index + keyword.length);
+    if (read === undefined) {
+      index++;
+      continue;
+    }
+    if (!found.includes(read.path)) found.push(read.path);
+    index = read.end;
   }
   return found;
 }
@@ -136,7 +181,7 @@ export function cutCause(value: string, maxWords = SHORT_CAUSE_WORDS): string {
   const sentence = stop === -1 ? clean : clean.slice(0, stop + 1);
   const words = sentence.split(' ').filter((word) => word !== '');
   if (words.length <= maxWords) return sentence;
-  return `${words.slice(0, maxWords).join(' ').replace(/[\s,;:\-]+$/, '')}.`;
+  return `${trimTrailingPunctuation(words.slice(0, maxWords).join(' '))}.`;
 }
 
 export function isShortCause(value: string): boolean {
