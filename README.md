@@ -115,6 +115,8 @@ Alternative to closing the window: from another terminal, kill it hard with `pki
 - **Gemini 3.5 Flash Lite** powers the Omega agents (Detective and Reporter).
 - **SonarQube Cloud** quality gate: [project overview](https://sonarcloud.io/project/overview?id=AKSHAT200905_night-shift).
 - **Claude (claude.ai)** was used for planning, debugging help and reviewing prompts, not as the build tool.
+- **Claude (claude.ai)** also edited the demo video: joining the clips, captions, title card and thumbnail.
+- **ElevenLabs** generated the voice-over for the demo video.
 
 ## Limitations
 
