@@ -16,34 +16,21 @@ npm install
 
 ```bash
 npm install
-npm start
 npm run typecheck
 omega validate --spec omega.agent.json --json
 omega workflow validate omega.workflow.json --json
 ```
-
-`omega run` executes the spec against the declarations in `omega.capabilities.json`; `npm start`
-runs the same agent through the SDK with the real implementations in `tools.ts`. Replace a stub in
-`tools.ts` and delete its entry from `omega.capabilities.json` to move a capability from declared
-to implemented.
 
 Model id: `echo`.
 
 ## What Was Created
 
 - `omega.agent.json`: portable agent spec for `night-shift`.
-- `omega.capabilities.json`: declares the tools and skills the spec references, so `omega run` can execute this project. The tools are stubs; they return a receipt marked `stubbed` and never do real work.
 - `omega.workflow.json`: executable workflow graph.
-- `omega.blueprint.json`: visual Builder graph.
 - `omega.eval.json`: first deterministic eval suite.
-- `omega.simulation.json`: first operator rehearsal.
 - `.omega/first-run.json`: generated first-run proof posture for the model credential and the sandbox.
 - `.omega/first-run-evidence.json`: local evidence packet for credential availability and trace/eval/simulation/release receipt refs.
 - `.omega/framework/night-shift/omega.framework.json`: portable framework bundle with release command plan.
-- `quickstart.ts`: runnable local app entrypoint.
-- `tools.ts`: generated tool stubs with evidence and approval annotations.
-- `skills.ts`: generated skill manifests for every skill the spec declares.
-- `scripts/check-scaffold.ts`: release guard that fails while generated tool stubs remain.
 
 The scaffold is generated from the brief, so tools, skills, memory policy, approval flow, sandbox posture, tool contracts, and first proof cases are already shaped around the intended job.
 

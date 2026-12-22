@@ -26,13 +26,21 @@ export interface FlakyFact {
   failures: number;
   failureRatePercent: number;
   cause?: string;
-  fix?: { status: 'verified' | 'rejected'; passes: number; runs: number; branch: string; reason?: string; inNight: boolean };
+  afterRuns: number;
+  afterFailures: number;
+  fix?: { status: 'verified' | 'rejected'; passes: number; runs: number; branch: string; reason?: string; inNight: boolean; regressed: boolean };
 }
 
 export interface ProblemFact {
   at: string;
   kind: string;
   message: string;
+}
+
+export interface RegressedFact {
+  name: string;
+  branch: string;
+  error: string;
 }
 
 export interface Facts {
@@ -46,6 +54,9 @@ export interface Facts {
   flaky: FlakyFact[];
   verified: FixRecord[];
   rejected: FixRecord[];
+  regressed: RegressedFact[];
+  afterFixRuns: number;
+  afterFixFailures: number;
   errors: ProblemFact[];
   interruptions: ProblemFact[];
 }
@@ -97,6 +108,55 @@ function text(value: unknown): string {
 function flat(value: string, limit = MESSAGE_LIMIT): string {
   const clean = value.replace(/\s+/g, ' ').trim();
   return clean.length > limit ? `${clean.slice(0, limit)}...` : clean;
+}
+
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function waitText(ms: unknown): string {
+  const value = Number(ms);
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return value < 120_000 ? `${Math.round(value / 1000)} s` : `${Math.round(value / 60_000)} min`;
+}
+
+function clock(iso: string): string {
+  return ist(iso).slice(11);
+}
+
+function capital(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function plainDetail(value: string, limit = 100): string {
+  const clean = flat(value, limit);
+  return /^[{[]/.test(clean) ? '' : clean;
+}
+
+function shortSentence(value: string, limit = 140): string {
+  const clean = flat(value, 1000);
+  const stop = clean.search(/[.!?](\s|$)/);
+  const sentence = stop === -1 ? clean : clean.slice(0, stop + 1);
+  return sentence.length > limit ? `${sentence.slice(0, limit - 3).trimEnd()}...` : sentence;
+}
+
+function number(value: number): string {
+  return value.toLocaleString('en-US');
+}
+
+function modelProblem(kind: string, message: string, waitMs: unknown): string {
+  const waited = waitText(waitMs);
+  const ending = waited === '' ? ', the crew carried on' : `, the crew waited ${waited} and carried on`;
+  if (/overload|unavailable|\b503\b|capacity/i.test(message)) return `Gemini was overloaded${ending}`;
+  if (kind === 'quota') return `Gemini hit its rate limit${ending}`;
+  if (kind === 'network') return `the network to Gemini dropped${ending}`;
+  return `Gemini returned an error${ending}`;
+}
+
+function fixWaitProblem(kind: string, name: string, waitMs: unknown): string {
+  const cause = kind === 'usage-limit' ? 'its usage limit' : kind === 'network' ? 'a network problem' : 'a timeout';
+  const waited = waitText(waitMs);
+  return `the fixer hit ${cause} on the ${name} fix${waited === '' ? ', the crew carried on' : `, the crew waited ${waited} and carried on`}`;
 }
 
 function percent(failures: number, passes: number): number {
@@ -170,11 +230,24 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
   const callLine = [...night].reverse().find((line) => typeof line.calls === 'number');
   const modelCalls = typeof callLine?.calls === 'number' ? callLine.calls : 0;
 
+  const afterFix = new Map<string, { runs: number; failures: number }>();
+  for (const line of night) {
+    if (line.event !== 'batch') continue;
+    for (const entry of Array.isArray(line.afterFix) ? (line.afterFix as Record<string, unknown>[]) : []) {
+      const name = text(entry.name);
+      const current = afterFix.get(name) ?? { runs: 0, failures: 0 };
+      afterFix.set(name, { runs: current.runs + (Number(entry.runs) || 0), failures: current.failures + (Number(entry.failures) || 0) });
+    }
+  }
+
   const records = await readFixRecords(runsDir);
   const startMs = Date.parse(startedAt);
   const inNight = (record: FixRecord): boolean => Date.parse(record.finishedAt) >= startMs;
   const verified = records.filter((record) => record.status === 'verified' && inNight(record));
   const rejected = records.filter((record) => record.status === 'rejected' && inNight(record));
+  const regressed: RegressedFact[] = records
+    .filter((record) => record.status === 'verified' && record.regressed === true)
+    .map((record) => ({ name: record.name, branch: record.branch, error: record.regression?.error ?? '' }));
 
   const flaky: FlakyFact[] = [];
   for (const [test, tally] of [...tallies].sort(([a], [b]) => a.localeCompare(b))) {
@@ -189,10 +262,20 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
       failures: tally.failures,
       failureRatePercent: percent(tally.failures, tally.passes),
       cause: finding?.cause,
+      afterRuns: afterFix.get(name)?.runs ?? 0,
+      afterFailures: afterFix.get(name)?.failures ?? 0,
       fix:
         record === undefined
           ? undefined
-          : { status: record.status, passes: record.passes, runs: record.runs, branch: record.branch, reason: record.reason, inNight: inNight(record) },
+          : {
+              status: record.status,
+              passes: record.passes,
+              runs: record.runs,
+              branch: record.branch,
+              reason: record.reason,
+              inNight: inNight(record),
+              regressed: record.regressed === true,
+            },
     });
   }
 
@@ -200,17 +283,42 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
   const interruptions: ProblemFact[] = [];
   for (const line of night) {
     const at = line.ts;
-    if (line.event === 'model-error') errors.push({ at, kind: `model error (${text(line.kind)})`, message: flat(text(line.message)) });
-    else if (line.event === 'fix-error') errors.push({ at, kind: `fix error (${text(line.name)})`, message: flat(text(line.message)) });
-    else if (line.event === 'fix-wait') errors.push({ at, kind: `fixer waited on ${text(line.kind)} (${text(line.name)})`, message: flat(text(line.message)) });
-    else if (line.event === 'budget-exhausted') errors.push({ at, kind: 'model call budget exhausted', message: `limit ${text(line.limit)}` });
-    else if (line.event === 'detective-disabled') errors.push({ at, kind: 'detective disabled', message: flat(text(line.reason)) });
+    if (line.event === 'model-error') errors.push({ at, kind: 'model-error', message: modelProblem(text(line.kind), text(line.message), line.waitMs) });
+    else if (line.event === 'fix-error') {
+      const detail = plainDetail(text(line.message));
+      errors.push({ at, kind: 'fix-error', message: `the ${text(line.name)} fix hit a problem${detail === '' ? '' : `: ${detail}`}, the crew carried on` });
+    } else if (line.event === 'fix-wait') errors.push({ at, kind: 'fix-wait', message: fixWaitProblem(text(line.kind), text(line.name), line.waitMs) });
+    else if (line.event === 'budget-exhausted') errors.push({ at, kind: 'budget-exhausted', message: `the budget of ${text(line.limit)} model calls ran out, so no more diagnoses were made` });
+    else if (line.event === 'detective-disabled') errors.push({ at, kind: 'detective-disabled', message: `the detective was switched off (${plainDetail(text(line.reason))})` });
     else if (line.event === 'stopped') interruptions.push({ at, kind: 'stopped', message: 'the run was stopped before its time was up' });
     else if (line.event === 'resume') interruptions.push({ at, kind: 'resumed', message: 'the run was cut off earlier and picked up again here' });
-    else if (line.event === 'fix-interrupted') interruptions.push({ at, kind: `fix interrupted (${text(line.name)})`, message: flat(text(line.reason)) });
+    else if (line.event === 'fix-interrupted') interruptions.push({ at, kind: 'fix-interrupted', message: `the ${text(line.name)} fix was cut short because the night was ending` });
   }
 
-  return { startedAt, endedAt, outcome, runMinutes, batches, testRuns, modelCalls, flaky, verified, rejected, errors, interruptions };
+  let afterFixRuns = 0;
+  let afterFixFailures = 0;
+  for (const value of afterFix.values()) {
+    afterFixRuns += value.runs;
+    afterFixFailures += value.failures;
+  }
+
+  return {
+    startedAt,
+    endedAt,
+    outcome,
+    runMinutes,
+    batches,
+    testRuns,
+    modelCalls,
+    flaky,
+    verified,
+    rejected,
+    regressed,
+    afterFixRuns,
+    afterFixFailures,
+    errors,
+    interruptions,
+  };
 }
 
 export function modelFacts(facts: Facts): Record<string, unknown> {
@@ -228,6 +336,10 @@ export function modelFacts(facts: Facts): Record<string, unknown> {
     fixesVerified: facts.verified.map((item) => ({ name: item.name, passes: item.passes, runs: item.runs, branch: item.branch })),
     fixesRejectedCount: facts.rejected.length,
     fixesRejected: facts.rejected.map((item) => item.name),
+    afterFixRuns: facts.afterFixRuns,
+    afterFixFailures: facts.afterFixFailures,
+    fixesRegressedCount: facts.regressed.length,
+    fixesRegressed: facts.regressed.map((item) => item.name),
     errorCount: facts.errors.length,
     interruptionCount: facts.interruptions.length,
     interruptions: facts.interruptions.map((item) => ({ time: ist(item.at), kind: item.kind })),
@@ -236,7 +348,8 @@ export function modelFacts(facts: Facts): Record<string, unknown> {
 
 const INSTRUCTIONS = [
   'You write the opening of a morning report for a developer whose overnight flaky-test hunt just ended.',
-  'You are a dry, funny night-shift worker reporting back at dawn.',
+  'You are a tired but proud night-shift worker handing the building over to the day shift.',
+  'Include exactly one joke, a light one about the night shift, tests or coffee, and keep it kind.',
   `Write at most ${OPENING_WORD_LIMIT} words of plain prose: no headings, no lists, no markdown.`,
   'You receive a JSON object of facts. Use only those facts.',
   'Every number you write must appear in the facts, written as digits exactly as given. Do not add, subtract, round or derive numbers.',
@@ -244,7 +357,7 @@ const INSTRUCTIONS = [
 ].join(' ');
 
 function numbersIn(value: string): string[] {
-  return value.match(/\d+(?:\.\d+)?/g) ?? [];
+  return (value.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) ?? []).map((item) => item.replace(/,/g, ''));
 }
 
 export function unknownNumbers(opening: string, facts: Facts): string[] {
@@ -303,6 +416,27 @@ function outcomeText(facts: Facts): string {
   return 'has no finish event (still running, or it died without saying so)';
 }
 
+export function groupProblems(items: ProblemFact[]): string[] {
+  const groups = new Map<string, { first: string; last: string; count: number }>();
+  for (const item of [...items].sort((a, b) => a.at.localeCompare(b.at))) {
+    const group = groups.get(item.message);
+    if (group === undefined) groups.set(item.message, { first: item.at, last: item.at, count: 1 });
+    else {
+      group.last = item.at;
+      group.count++;
+    }
+  }
+  return [...groups].map(([message, group]) =>
+    group.count === 1
+      ? `- ${clock(group.first)}: ${capital(message)}`
+      : `- ${clock(group.first)} to ${clock(group.last)}: ${capital(message)} (${group.count} times)`,
+  );
+}
+
+export function mergeCommands(branches: string[]): string[] {
+  return branches.map((branch) => `git merge ${branch}`);
+}
+
 export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): string {
   const out: string[] = [];
   out.push(`# Morning report: ${ist(facts.startedAt)}`, '');
@@ -311,38 +445,46 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): 
 
   out.push(
     `**Result:** the night ${outcomeText(facts)} after ${duration(facts.runMinutes)} (${ist(facts.startedAt)} to ${ist(facts.endedAt)}): ` +
-      `${facts.batches} batches, ${facts.testRuns} test runs, ${facts.flaky.length} flaky tests, ` +
-      `${facts.verified.length} fixes verified, ${facts.rejected.length} rejected, ` +
-      `${facts.modelCalls} model calls${openingCalls > 0 ? ` (plus ${openingCalls} for this report)` : ''}, ${facts.errors.length} errors, ${facts.interruptions.length} interruptions.`,
+      `${plural(facts.batches, 'batch', 'batches')}, ${plural(facts.testRuns, 'test run', 'test runs')}, ${plural(facts.flaky.length, 'flaky test', 'flaky tests')}, ` +
+      `${plural(facts.verified.length, 'fix', 'fixes')} verified, ${facts.rejected.length} rejected, ` +
+      `${plural(facts.modelCalls, 'model call', 'model calls')}${openingCalls > 0 ? ` (plus ${openingCalls} for this report)` : ''}, ${plural(facts.errors.length, 'error', 'errors')}, ${plural(facts.interruptions.length, 'interruption', 'interruptions')}.`,
     '',
     '## Flaky tests',
     '',
   );
   if (facts.flaky.length === 0) out.push('No flaky tests were seen.', '');
   else {
-    out.push('| Test | Cause | Failure rate before | After the fix | Branch |', '| --- | --- | --- | --- | --- |');
+    out.push('| Test | Cause | Failure rate before | After-fix runs and failures overnight | Branch |', '| --- | --- | --- | --- | --- |');
     for (const item of facts.flaky) {
       const before = `${item.failureRatePercent}% (${item.failures} of ${item.failures + item.passes} runs failed)`;
-      let after = 'no fix attempted';
-      if (item.fix?.status === 'verified') after = `verified: ${item.fix.passes} of ${item.fix.runs} runs passed`;
-      else if (item.fix?.status === 'rejected') after = `rejected: ${flat(item.fix.reason ?? 'no reason recorded', 120)}`;
-      out.push(`| ${cell(item.name)} | ${cell(item.cause ?? 'not diagnosed')} | ${cell(before)} | ${cell(after)} | ${cell(item.fix?.branch ?? 'none')} |`);
+      let after = 'no fix';
+      if (item.fix?.status === 'verified') after = `${number(item.afterFailures)} of ${number(item.afterRuns)} failed`;
+      else if (item.fix?.status === 'rejected') after = 'fix rejected';
+      out.push(`| ${cell(item.name)} | ${cell(shortSentence(item.cause ?? 'not diagnosed'))} | ${cell(before)} | ${cell(after)} | ${cell(item.fix?.branch ?? 'none')} |`);
     }
     out.push('');
   }
 
   out.push('## What went wrong', '');
-  const wrong: string[] = [];
-  for (const item of facts.errors) wrong.push(`- ${ist(item.at)}: ${item.kind}: ${item.message}`);
-  for (const item of facts.interruptions) wrong.push(`- ${ist(item.at)}: ${item.kind}: ${item.message}`);
-  for (const record of facts.rejected) wrong.push(`- Fix for ${record.name} rejected after ${record.attempts} attempts: ${flat(record.reason ?? 'no reason recorded')}`);
+  const wrong: string[] = groupProblems([...facts.errors, ...facts.interruptions]);
+  for (const record of facts.rejected) wrong.push(`- Fix for ${record.name} was rejected after ${plural(record.attempts, 'attempt', 'attempts')}: ${flat(record.reason ?? 'no reason recorded', 120)}`);
+  for (const item of facts.regressed) {
+    const detail = plainDetail(item.error);
+    wrong.push(`- Fix for ${item.name} failed again after it was verified${detail === '' ? '' : `: ${detail}`}`);
+  }
   if (facts.outcome === 'unfinished') wrong.push('- The log has no finish or stopped event for this night.');
   if (!('text' in opening)) wrong.push(`- The opening could not be written: ${opening.failed}`);
   out.push(...(wrong.length === 0 ? ['Nothing was logged as going wrong.'] : wrong), '');
 
   out.push('## What needs you', '');
   const needs: string[] = [];
-  for (const record of facts.verified) needs.push(`- Review branch \`${record.branch}\` (fix for ${record.name}, commit ${record.commit ?? 'unknown'}), then merge or discard it.`);
+  const regressedNames = new Set(facts.regressed.map((item) => item.name));
+  const toReview = facts.verified.filter((record) => !regressedNames.has(record.name)).map((record) => record.branch);
+  if (toReview.length > 0) {
+    needs.push(`- Review ${plural(toReview.length, 'branch', 'branches')}: ${toReview.map((branch) => `\`${branch}\``).join(', ')}. To merge ${toReview.length === 1 ? 'it' : 'them'}, run:`);
+    needs.push('', '```sh', ...mergeCommands(toReview), '```', '');
+  }
+  for (const item of facts.regressed) needs.push(`- Do not merge \`${item.branch}\` yet: its fix failed again after it was verified.`);
   for (const record of facts.rejected) needs.push(`- Decide what to do about ${record.name}: its fix was rejected, branch \`${record.branch}\` holds the last attempt.`);
   for (const item of facts.flaky) if (item.fix === undefined) needs.push(`- ${item.name} is flaky and has no fix.`);
   if (facts.outcome !== 'finished') needs.push('- The night did not finish cleanly; check the log in runs/night.jsonl and rerun `npm run night`.');

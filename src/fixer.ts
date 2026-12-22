@@ -50,6 +50,9 @@ export interface FixRecord {
   durationMs: number;
   commit?: string;
   finishedAt: string;
+  afterFix?: { runs: number; failures: number };
+  regressed?: boolean;
+  regression?: { at: string; batch: number; error: string };
 }
 
 export interface NamedFinding {

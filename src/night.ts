@@ -2,7 +2,9 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ModelProvider } from '@future-agi/omega-core';
 import { analyse, readFinding, writeJsonAtomic } from './detective.ts';
-import type { TestExecutor } from './executor.ts';
+import type { TestExecutor, TestExecutorIn } from './executor.ts';
+import { createAfterFixChecker } from './afterfix.ts';
+import type { AfterFixResult } from './afterfix.ts';
 import { BudgetExhaustedError, GateInterruptedError, ModelGate } from './gate.ts';
 import { createFixer, listFindings } from './fixer.ts';
 import type { FixerOptions } from './fixer.ts';
@@ -43,6 +45,7 @@ export interface NightOptions {
   signal?: AbortSignal;
   onLog?: (line: string) => void;
   fixer?: Pick<FixerOptions, 'repoRoot' | 'tirionBin' | 'verifyRuns' | 'waitMs' | 'runTest' | 'worktreesDir'>;
+  afterFix?: { runs?: number; run?: TestExecutorIn };
 }
 
 export interface NightSummary {
@@ -210,6 +213,28 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
           deadline: () => state.endsAt,
           log,
         });
+  const afterFixRun: TestExecutorIn | undefined =
+    options.afterFix?.run ??
+    (options.fixer?.runTest === undefined
+      ? undefined
+      : async (cwd, file) => {
+          const ok = await options.fixer!.runTest!(cwd, file);
+          return { ok, output: ok ? '' : `${file} failed` };
+        });
+  const afterFix =
+    options.fixer === undefined
+      ? undefined
+      : createAfterFixChecker({
+          repoRoot: path.resolve(options.fixer.repoRoot ?? process.cwd()),
+          runsDir: path.resolve(options.fixer.repoRoot ?? process.cwd(), runsDir),
+          worktreesDir: path.resolve(options.fixer.repoRoot ?? process.cwd(), options.fixer.worktreesDir ?? '.omega/worktrees'),
+          runs: options.afterFix?.runs,
+          run: afterFixRun,
+          now,
+          log,
+          redact,
+          signal: options.signal,
+        });
   const attempted = new Set<string>();
   let fixing: Promise<void> | undefined;
   const scheduleFixes = (): void => {
@@ -299,6 +324,14 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     const batch = state.batches + 1;
     const files = await listTestFiles(flakyDir);
     const result = await runBatch(batch, files, options.executor, repetitions);
+    let after: AfterFixResult[] = [];
+    if (afterFix !== undefined) {
+      try {
+        after = await afterFix.run(batch);
+      } catch (error) {
+        await log('fix-error', { name: 'after-fix', message: redact(error instanceof Error ? error.message : String(error)) });
+      }
+    }
     for (const tally of result.files) state.tallies[tally.file] = mergeTally(state.tallies[tally.file], tally);
     state.batches = batch;
     state.nextBatchAt = now() + batchIntervalMs;
@@ -307,6 +340,7 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
     await log('batch', {
       batch,
       files: result.files.map((tally) => ({ file: tally.file, passes: tally.passes, failures: tally.failures })),
+      ...(after.length === 0 ? {} : { afterFix: after }),
     });
     await beat();
     await detect();
