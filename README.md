@@ -2,7 +2,7 @@
 
 Flaky tests pass and fail on the same code, and they waste developer time: people re-run CI, hunt for causes by hand and stop trusting the suite. Night Shift hands that chore to a crew of agents. Overnight it runs your tests again and again to find the flaky ones, explains each cause, writes a fix on its own branch, proves the fix by running the test 50 times, and leaves a morning report.
 
-Demo video: Link coming soon
+Demo video: [Watch the 80-second demo](https://drive.google.com/file/d/1-jl8Bx9kPwtZAgs0xOWiSHa-zrkQw0lw/view?usp=sharing)
 
 ## How it works
 
