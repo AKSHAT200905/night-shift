@@ -1,0 +1,19 @@
+{
+  "test": "sample-app/flaky/timing.test.ts",
+  "cause": "Randomized network delay exceeds the test wait time",
+  "shortCause": "The randomized network delay can exceed the 80ms sleep duration in the test.",
+  "evidence": [
+    "const finished = networkDelay(20, 105).then(() => {",
+    "await sleep(80);",
+    "assert.ok(job.isDone());"
+  ],
+  "suggestedFix": "Await `job.finished` instead of using a fixed `sleep` duration.",
+  "analysedAt": "2026-12-22T12:10:39.392Z",
+  "failuresSeen": 193,
+  "passesSeen": 512,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/export-job.ts"
+  ]
+}

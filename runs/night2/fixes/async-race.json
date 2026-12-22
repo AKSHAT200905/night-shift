@@ -1,0 +1,23 @@
+{
+  "name": "async-race",
+  "test": "sample-app/flaky/async-race.test.ts",
+  "branch": "fix/async-race",
+  "worktree": "/home/akshat/night-shift/.omega/worktrees/async-race",
+  "rejections": [],
+  "diff": "diff --git a/sample-app/stock.ts b/sample-app/stock.ts\nindex a87cabd..44fb5c9 100644\n--- a/sample-app/stock.ts\n+++ b/sample-app/stock.ts\n@@ -10,9 +10,17 @@ export function getStock(sku: string): number {\n   return levels.get(sku) ?? 0;\n }\n \n-export async function adjustStock(sku: string, delta: number) {\n-  await networkDelay(0, 20);\n-  const current = getStock(sku);\n-  await networkDelay(1, 4);\n-  levels.set(sku, current + delta);\n+const queues = new Map<string, Promise<void>>();\n+\n+export function adjustStock(sku: string, delta: number): Promise<void> {\n+  const prev = queues.get(sku) ?? Promise.resolve();\n+  const run = prev.then(async () => {\n+    await networkDelay(0, 20);\n+    const current = getStock(sku);\n+    await networkDelay(1, 4);\n+    levels.set(sku, current + delta);\n+  });\n+  const tail = run.catch(() => {});\n+  queues.set(sku, tail);\n+  return run;\n }\n",
+  "files": [
+    "sample-app/stock.ts"
+  ],
+  "passes": 50,
+  "runs": 50,
+  "cartPassed": true,
+  "attempts": 1,
+  "status": "verified",
+  "commit": "07521a23898519f796ff7b1acb84092348f6f56c",
+  "durationMs": 31863,
+  "finishedAt": "2026-12-22T07:10:03.977Z",
+  "afterFix": {
+    "runs": 970,
+    "failures": 0
+  }
+}

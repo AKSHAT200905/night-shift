@@ -1,0 +1,21 @@
+{
+  "test": "sample-app/flaky/date.test.ts",
+  "cause": "Time changes between the two calls to currentSecond() across the asynchronous network delay.",
+  "shortCause": "Calling currentSecond twice across a network delay causes mismatched timestamps when seconds tick over.",
+  "evidence": [
+    "const issuedAt = currentSecond();",
+    "await networkDelay(150, 350);",
+    "const reference = `${orderId}-${currentSecond()}`;",
+    "+ 'order-17-1797930278'",
+    "- 'order-17-1797930277'"
+  ],
+  "suggestedFix": "Construct the reference string using the stored receipt.issuedAt value instead of calling currentSecond() again.",
+  "analysedAt": "2026-12-22T09:09:10.218Z",
+  "failuresSeen": 66,
+  "passesSeen": 219,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/receipt.ts"
+  ]
+}

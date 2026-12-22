@@ -1,0 +1,23 @@
+{
+  "name": "timing",
+  "test": "sample-app/flaky/timing.test.ts",
+  "branch": "fix/timing",
+  "worktree": "/home/akshat/night-shift/.omega/worktrees/timing",
+  "rejections": [],
+  "diff": "diff --git a/sample-app/flaky/timing.test.ts b/sample-app/flaky/timing.test.ts\nindex fa86eb3..d9419d4 100644\n--- a/sample-app/flaky/timing.test.ts\n+++ b/sample-app/flaky/timing.test.ts\n@@ -1,11 +1,10 @@\n import { test } from 'node:test';\n import assert from 'node:assert';\n-import { setTimeout as sleep } from 'node:timers/promises';\n import { startExport } from '../export-job.ts';\n \n test('export is finished after the expected wait', async () => {\n   const job = startExport(['a', 'b', 'c']);\n-  await sleep(80);\n+  await job.finished;\n   assert.ok(job.isDone());\n   assert.deepStrictEqual(job.result(), ['A', 'B', 'C']);\n });\n",
+  "files": [
+    "sample-app/flaky/timing.test.ts"
+  ],
+  "passes": 50,
+  "runs": 50,
+  "cartPassed": true,
+  "attempts": 1,
+  "status": "verified",
+  "commit": "3e264537fbc609988817d3ba502ffc479babf9ff",
+  "durationMs": 32084,
+  "finishedAt": "2026-12-22T07:13:43.247Z",
+  "afterFix": {
+    "runs": 960,
+    "failures": 0
+  }
+}

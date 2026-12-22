@@ -1,0 +1,20 @@
+{
+  "test": "sample-app/flaky/shared-state.test.ts",
+  "cause": "Concurrent test execution with shared global module state causes race conditions and test interference.",
+  "shortCause": "Concurrent test execution modifies shared global cart state, causing race conditions and test failures.",
+  "evidence": [
+    "describe('carts of two customers', { concurrency: true }, () => {",
+    "let lines: CartLine[] = [];",
+    "await addLine({ sku: 'apple', price: 10 });"
+  ],
+  "suggestedFix": "Remove concurrency from the test suite or refactor the cart module to use instance-based state.",
+  "analysedAt": "2026-12-22T11:10:05.278Z",
+  "failuresSeen": 137,
+  "passesSeen": 428,
+  "analyses": 2,
+  "model": "google:gemini-3.5-flash-lite",
+  "imports": [
+    "/home/akshat/night-shift/sample-app/shared-cart.ts",
+    "/home/akshat/night-shift/sample-app/network.ts"
+  ]
+}
