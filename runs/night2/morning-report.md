@@ -4,6 +4,8 @@ Morning. Sleep is for people whose tests pass on the first try, but we got throu
 
 **Result:** the night finished its full time after 7 h 00 min (2026-12-22 12:38 IST to 2026-12-22 19:38 IST): 195 batches, 4,875 test runs, 5 flaky tests, 5 fixes verified, 0 rejected, 13 model calls (plus 1 for this report), 1 error, 0 interruptions.
 
+**SonarQube quality gate:** Passed on main (checked 2026-12-23 11:30 IST, [project](https://sonarcloud.io/summary/overall?id=AKSHAT200905_night-shift))
+
 ## Flaky tests
 
 | Test | Cause | Failure rate before | After-fix runs and failures overnight | Branch |
