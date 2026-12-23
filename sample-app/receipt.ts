@@ -9,6 +9,6 @@ export function currentSecond(): number {
 export async function issueReceipt(orderId: string): Promise<Receipt> {
   const issuedAt = currentSecond();
   await networkDelay(150, 350);
-  const reference = `${orderId}-${currentSecond()}`;
+  const reference = `${orderId}-${issuedAt}`;
   return { orderId, issuedAt, reference };
 }
