@@ -10,6 +10,7 @@ try {
 }
 
 const args = process.argv.slice(2);
+const mergeGate = args.includes('--merge-gate');
 const index = args.indexOf('--minutes');
 const minutes = index === -1 ? DEFAULT_MINUTES : Number(args[index + 1]);
 if (!Number.isFinite(minutes) || minutes <= 0) {
@@ -31,6 +32,7 @@ const summary = await runNight({
   secrets: [apiKey],
   report: true,
   fixer: {},
+  mergeGate,
   signal: controller.signal,
   onLog: (line) => console.log(line),
 });

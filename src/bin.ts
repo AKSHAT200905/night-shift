@@ -40,6 +40,7 @@ function resolveProgram(name: string, envName: string): string {
 }
 
 let gitPath: string | undefined;
+let ghPath: string | undefined;
 let tirionPath: string | undefined;
 
 export function nodeBin(): string {
@@ -49,6 +50,11 @@ export function nodeBin(): string {
 export function gitBin(): string {
   gitPath ??= resolveProgram('git', 'NIGHT_SHIFT_GIT');
   return gitPath;
+}
+
+export function ghBin(): string {
+  ghPath ??= resolveProgram('gh', 'NIGHT_SHIFT_GH');
+  return ghPath;
 }
 
 export function tirionBin(): string {

@@ -7,7 +7,9 @@ import { createAfterFixChecker } from './afterfix.ts';
 import type { AfterFixResult } from './afterfix.ts';
 import { BudgetExhaustedError, GateInterruptedError, ModelGate } from './gate.ts';
 import { createFixer, listFindings } from './fixer.ts';
-import type { FixerOptions } from './fixer.ts';
+import type { Fixer, FixerOptions } from './fixer.ts';
+import { createMergeGate } from './merge-gate.ts';
+import type { MergeGate, MergeGateDeps } from './merge-gate.ts';
 import { isFlaky, listTestFiles, runBatch } from './hunt.ts';
 import type { FileTally } from './hunt.ts';
 import { writeReport } from './reporter.ts';
@@ -46,6 +48,9 @@ export interface NightOptions {
   onLog?: (line: string) => void;
   fixer?: Pick<FixerOptions, 'repoRoot' | 'tirionBin' | 'verifyRuns' | 'waitMs' | 'runTest' | 'worktreesDir'>;
   afterFix?: { runs?: number; run?: TestExecutorIn };
+  mergeGate?: boolean;
+  mergeGateDeps?: Partial<Omit<MergeGateDeps, 'logFile'>>;
+  fixerOverride?: Fixer;
 }
 
 export interface NightSummary {
@@ -202,7 +207,8 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
         });
 
   const fixer =
-    options.fixer === undefined
+    options.fixerOverride ??
+    (options.fixer === undefined
       ? undefined
       : createFixer({
           ...options.fixer,
@@ -212,7 +218,19 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
           signal: options.signal,
           deadline: () => state.endsAt,
           log,
-        });
+        }));
+  const mergeGate: MergeGate | undefined =
+    options.mergeGate === true
+      ? createMergeGate({
+          cwd: options.fixer?.repoRoot,
+          now,
+          sleep,
+          aborted,
+          onLog: options.onLog,
+          ...options.mergeGateDeps,
+          logFile: path.join(runsDir, 'gate.jsonl'),
+        })
+      : undefined;
   const afterFixRun: TestExecutorIn | undefined =
     options.afterFix?.run ??
     (options.fixer?.runTest === undefined
@@ -246,7 +264,17 @@ export async function runNight(options: NightOptions): Promise<NightSummary> {
           if (attempted.has(item.name)) continue;
           attempted.add(item.name);
           try {
-            await fixer.fix(item);
+            const record = await fixer.fix(item);
+            if (mergeGate !== undefined && record?.status === 'verified') {
+              await mergeGate.run({
+                name: record.name,
+                branch: record.branch,
+                commit: record.commit,
+                cause: item.finding.cause,
+                passes: record.passes,
+                runs: record.runs,
+              });
+            }
           } catch (error) {
             await log('fix-error', { name: item.name, message: redact(error instanceof Error ? error.message : String(error)) });
           }

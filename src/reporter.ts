@@ -45,6 +45,17 @@ export interface RegressedFact {
   error: string;
 }
 
+export interface GateFact {
+  name: string;
+  pr?: number;
+  url?: string;
+  sonar: 'passed' | 'failed' | 'timeout' | 'pending';
+  conditions: string[];
+  merged: boolean;
+  mergeFailed: boolean;
+  error?: string;
+}
+
 export interface Facts {
   startedAt: string;
   endedAt: string;
@@ -61,6 +72,7 @@ export interface Facts {
   afterFixFailures: number;
   errors: ProblemFact[];
   interruptions: ProblemFact[];
+  gates?: GateFact[];
 }
 
 export type Opening = { text: string } | { failed: string };
@@ -184,6 +196,46 @@ async function readLog(runsDir: string): Promise<LogLine[]> {
     }
   }
   return lines;
+}
+
+async function readGates(runsDir: string, since: number): Promise<GateFact[] | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(path.join(runsDir, 'gate.jsonl'), 'utf8');
+  } catch {
+    return undefined;
+  }
+  const gates = new Map<string, GateFact>();
+  for (const row of raw.split('\n')) {
+    if (row.trim() === '') continue;
+    let line: LogLine;
+    try {
+      line = JSON.parse(row) as LogLine;
+    } catch {
+      continue;
+    }
+    if (typeof line.event !== 'string' || typeof line.name !== 'string' || !(Date.parse(line.ts) >= since)) continue;
+    const name = line.name;
+    if (line.event === 'gate-start') {
+      gates.set(name, { name, sonar: 'pending', conditions: [], merged: false, mergeFailed: false });
+      continue;
+    }
+    const gate = gates.get(name);
+    if (gate === undefined) continue;
+    if (typeof line.pr === 'number') gate.pr = line.pr;
+    if (typeof line.url === 'string' && line.url.startsWith('https://')) gate.url = line.url;
+    if (line.event === 'gate-passed') gate.sonar = 'passed';
+    else if (line.event === 'gate-failed') {
+      gate.sonar = 'failed';
+      gate.conditions = Array.isArray(line.conditions) ? line.conditions.map((item) => text(item)) : [];
+    } else if (line.event === 'gate-timeout') gate.sonar = 'timeout';
+    else if (line.event === 'merged') {
+      gate.merged = true;
+      gate.mergeFailed = false;
+    } else if (line.event === 'merge-failed') gate.mergeFailed = true;
+    else if (line.event === 'gate-error') gate.error = flat(text(line.message), 120);
+  }
+  return [...gates.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function readFixRecords(runsDir: string): Promise<FixRecord[]> {
@@ -326,6 +378,7 @@ export async function collectFacts(runsDir: string): Promise<Facts> {
     afterFixFailures,
     errors,
     interruptions,
+    gates: await readGates(runsDir, startMs),
   };
 }
 
@@ -510,6 +563,27 @@ function sonarProblem(gate: QualityGate): string | undefined {
   return undefined;
 }
 
+function prLink(gate: GateFact): string {
+  if (gate.pr === undefined) return 'none';
+  return gate.url === undefined ? `#${gate.pr}` : `[#${gate.pr}](${gate.url})`;
+}
+
+function sonarResult(gate: GateFact): string {
+  if (gate.sonar === 'passed') return 'Passed';
+  if (gate.sonar === 'failed') return gate.conditions.length === 0 ? 'Failed' : `Failed: ${gate.conditions.join(', ')}`;
+  if (gate.sonar === 'timeout') return 'Timed out, no result';
+  return gate.error === undefined ? 'Not checked' : 'Not checked (error)';
+}
+
+function gateProblem(gate: GateFact): string | undefined {
+  const pr = gate.pr === undefined ? '' : ` on PR ${prLink(gate)}`;
+  if (gate.error !== undefined && !gate.merged) return `- Merge gate for ${gate.name} hit an error: ${gate.error}`;
+  if (gate.sonar === 'failed') return `- SonarQube failed the ${gate.name} fix${pr}${gate.conditions.length === 0 ? '' : `: ${gate.conditions.join(', ')}`}`;
+  if (gate.sonar === 'timeout') return `- SonarQube gave no result for the ${gate.name} fix${pr} within 15 minutes`;
+  if (gate.mergeFailed && !gate.merged) return `- Merging the ${gate.name} fix${pr} failed (merge-failed)`;
+  return undefined;
+}
+
 export function renderReport(facts: Facts, opening: Opening, openingCalls = 0, gate?: QualityGate): string {
   const out: string[] = [];
   out.push(`# Morning report: ${ist(facts.startedAt)}`, '');
@@ -539,12 +613,26 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0, g
     out.push('');
   }
 
+  if (facts.gates !== undefined) {
+    out.push('## Merge gate (SonarQube)', '');
+    if (facts.gates.length === 0) out.push('No fixes went through the merge gate.', '');
+    else {
+      out.push('| Fix | Pull request | SonarQube result on the PR | Merged |', '| --- | --- | --- | --- |');
+      for (const gate of facts.gates) out.push(`| ${cell(gate.name)} | ${prLink(gate)} | ${cell(sonarResult(gate))} | ${gate.merged ? 'yes' : 'no'} |`);
+      out.push('');
+    }
+  }
+
   out.push('## What went wrong', '');
   const wrong: string[] = groupProblems([...facts.errors, ...facts.interruptions]);
   for (const record of facts.rejected) wrong.push(`- Fix for ${record.name} was rejected after ${plural(record.attempts, 'attempt', 'attempts')}: ${flat(record.reason ?? 'no reason recorded', 120)}`);
   for (const item of facts.regressed) {
     const detail = plainDetail(item.error);
     wrong.push(`- Fix for ${item.name} failed again after it was verified${detail === '' ? '' : `: ${detail}`}`);
+  }
+  for (const gate of facts.gates ?? []) {
+    const problem = gateProblem(gate);
+    if (problem !== undefined) wrong.push(problem);
   }
   if (facts.outcome === 'unfinished') wrong.push('- The log has no finish or stopped event for this night.');
   if (!('text' in opening)) wrong.push(`- The opening could not be written: ${opening.failed}`);
@@ -555,10 +643,15 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0, g
   out.push('## What needs you', '');
   const needs: string[] = [];
   const regressedNames = new Set(facts.regressed.map((item) => item.name));
-  const toReview = facts.verified.filter((record) => !regressedNames.has(record.name)).map((record) => record.branch);
+  const gated = new Set((facts.gates ?? []).filter((gate) => gate.merged || gate.pr !== undefined).map((gate) => gate.name));
+  const toReview = facts.verified.filter((record) => !regressedNames.has(record.name) && !gated.has(record.name)).map((record) => record.branch);
   if (toReview.length > 0) {
     needs.push(`- Review ${plural(toReview.length, 'branch', 'branches')}: ${toReview.map((branch) => `\`${branch}\``).join(', ')}. To merge ${toReview.length === 1 ? 'it' : 'them'}, run:`);
     needs.push('', '```sh', ...mergeCommands(toReview), '```', '');
+  }
+  for (const gate of facts.gates ?? []) {
+    if (gate.merged || gate.pr === undefined) continue;
+    needs.push(`- Review the open pull request ${prLink(gate)} for ${gate.name}: SonarQube result ${sonarResult(gate).toLowerCase()}, not merged.`);
   }
   for (const item of facts.regressed) needs.push(`- Do not merge \`${item.branch}\` yet: its fix failed again after it was verified.`);
   for (const record of facts.rejected) needs.push(`- Decide what to do about ${record.name}: its fix was rejected, branch \`${record.branch}\` holds the last attempt.`);

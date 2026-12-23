@@ -96,6 +96,24 @@ npm run fix -- --test date        # fix and verify one test from its Detective f
 npm run report                    # write runs/morning-report.md from the saved run state
 ```
 
+## Merge gate (SonarQube)
+
+Nothing merges into `main` until SonarQube's quality gate passes on its pull request. For each verified fix the gate:
+
+1. pushes the fix commit to `gate/<name>` (`--force-with-lease`),
+2. opens a pull request into `main` from that branch, or reuses the one that exists,
+3. polls SonarCloud for the quality gate on that pull request every 20 s for up to 15 min (404, network errors and `NONE` count as pending),
+4. squash-merges on `OK`; on `ERROR` or timeout it leaves the pull request open, and a failed merge is logged as `merge-failed` and the next fix goes on.
+
+It needs `gh` signed in and `git push` access. `gh` is found like `git`, in fixed directories; set `NIGHT_SHIFT_GH` to its absolute path to override. The SonarCloud project comes from `NIGHT_SHIFT_SONAR_PROJECT` (default `AKSHAT200905_night-shift`).
+
+```sh
+npm run gate -- --fixes runs/fixes   # gate every verified fix, one at a time, in name order
+npm run night -- --merge-gate        # run the gate right after each fix is verified (off by default)
+```
+
+The log is `gate.jsonl` in the parent folder of the fixes folder (`runs/night2/fixes` writes `runs/night2/gate.jsonl`); `night --merge-gate` writes `runs/gate.jsonl`. The morning report adds a "Merge gate (SonarQube)" section from that log, and open pull requests are listed under "What needs you".
+
 ## Pull-the-plug test
 
 How it was tested:
