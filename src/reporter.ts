@@ -6,6 +6,7 @@ import { cutCause, DETECTIVE_MODEL, isShortCause, readFinding } from './detectiv
 import type { Finding } from './detective.ts';
 import { findingName, readFixRecord } from './fixer.ts';
 import type { FixRecord } from './fixer.ts';
+import type { QualityGate } from './sonar.ts';
 
 export const REPORTER_MODEL = DETECTIVE_MODEL;
 export const OPENING_WORD_LIMIT = 80;
@@ -70,6 +71,8 @@ export interface ReportOptions {
   file?: string;
   redact?: (text: string) => string;
   calls?: () => number;
+  sonar?: () => Promise<QualityGate>;
+  keepOpening?: boolean;
 }
 
 export interface ReportResult {
@@ -495,7 +498,19 @@ export function mergeCommands(branches: string[]): string[] {
   return branches.map((branch) => `git merge ${branch}`);
 }
 
-export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): string {
+export function sonarLine(gate: QualityGate): string {
+  if (gate.status === 'passed') return `**SonarQube quality gate:** Passed on main (checked ${ist(gate.checkedAt)}, [project](${gate.url}))`;
+  if (gate.status === 'failed') return `**SonarQube quality gate:** Failed on main: ${flat(gate.reason ?? 'no reason given', 200)}`;
+  return `**SonarQube quality gate:** Could not be checked: ${flat(gate.reason ?? 'no reason given', 200)}`;
+}
+
+function sonarProblem(gate: QualityGate): string | undefined {
+  if (gate.status === 'failed') return `- SonarQube quality gate failed on main: ${flat(gate.reason ?? 'no reason given', 200)}`;
+  if (gate.status === 'unknown') return `- SonarQube quality gate could not be checked: ${flat(gate.reason ?? 'no reason given', 200)}`;
+  return undefined;
+}
+
+export function renderReport(facts: Facts, opening: Opening, openingCalls = 0, gate?: QualityGate): string {
   const out: string[] = [];
   out.push(`# Morning report: ${ist(facts.startedAt)}`, '');
   if ('text' in opening) out.push(opening.text, '');
@@ -507,6 +522,7 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): 
       `${plural(facts.verified.length, 'fix', 'fixes')} verified, ${facts.rejected.length} rejected, ` +
       `${plural(facts.modelCalls, 'model call', 'model calls')}${openingCalls > 0 ? ` (plus ${openingCalls} for this report)` : ''}, ${plural(facts.errors.length, 'error', 'errors')}, ${plural(facts.interruptions.length, 'interruption', 'interruptions')}.`,
     '',
+    ...(gate === undefined ? [] : [sonarLine(gate), '']),
     '## Flaky tests',
     '',
   );
@@ -532,6 +548,8 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): 
   }
   if (facts.outcome === 'unfinished') wrong.push('- The log has no finish or stopped event for this night.');
   if (!('text' in opening)) wrong.push(`- The opening could not be written: ${opening.failed}`);
+  const problem = gate === undefined ? undefined : sonarProblem(gate);
+  if (problem !== undefined) wrong.push(problem);
   out.push(...(wrong.length === 0 ? ['Nothing was logged as going wrong.'] : wrong), '');
 
   out.push('## What needs you', '');
@@ -550,18 +568,54 @@ export function renderReport(facts: Facts, opening: Opening, openingCalls = 0): 
   return out.join('\n');
 }
 
+const FAILED_OPENING_PREFIX = '_The opening was not written: ';
+const PLUS_MARK = '(plus ';
+const PLUS_END = ' for this report)';
+
+export function readOldOpening(report: string): { opening: Opening; openingCalls: number } {
+  const lines = report.split('\n');
+  const resultAt = lines.findIndex((line) => line.startsWith('**Result:**'));
+  if (resultAt < 2 || !lines[0].startsWith('# Morning report')) throw new Error('the existing morning report has no opening to keep');
+  const body = lines.slice(1, resultAt).join('\n').trim();
+  if (body === '') throw new Error('the existing morning report has no opening to keep');
+  let openingCalls = 0;
+  const from = lines[resultAt].indexOf(PLUS_MARK);
+  const to = lines[resultAt].indexOf(PLUS_END, from);
+  if (from !== -1 && to !== -1) {
+    const value = Number(lines[resultAt].slice(from + PLUS_MARK.length, to));
+    if (Number.isInteger(value) && value > 0) openingCalls = value;
+  }
+  if (body.startsWith(FAILED_OPENING_PREFIX) && body.endsWith('_')) {
+    return { opening: { failed: body.slice(FAILED_OPENING_PREFIX.length, -1) }, openingCalls };
+  }
+  return { opening: { text: body }, openingCalls };
+}
+
 export async function writeReport(options: ReportOptions): Promise<ReportResult> {
-  const facts = await collectFacts(options.runsDir);
-  const callsBefore = options.calls?.() ?? 0;
-  const opening: Opening =
-    options.provider === undefined
-      ? { failed: 'no model provider configured' }
-      : await writeOpening(options.provider, facts, options.redact);
-  const openingCalls = (options.calls?.() ?? 0) - callsBefore;
   const file = options.file ?? path.join(options.runsDir, REPORT_FILE);
+  const facts = await collectFacts(options.runsDir);
+  let opening: Opening;
+  let openingCalls: number;
+  if (options.keepOpening === true) {
+    let old: string;
+    try {
+      old = await readFile(file, 'utf8');
+    } catch {
+      throw new Error(`no existing report to keep the opening from: ${file}`);
+    }
+    ({ opening, openingCalls } = readOldOpening(old));
+  } else {
+    const callsBefore = options.calls?.() ?? 0;
+    opening =
+      options.provider === undefined
+        ? { failed: 'no model provider configured' }
+        : await writeOpening(options.provider, facts, options.redact);
+    openingCalls = (options.calls?.() ?? 0) - callsBefore;
+  }
+  const gate = options.sonar === undefined ? undefined : await options.sonar();
   await mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  await writeFile(temp, renderReport(facts, opening, openingCalls));
+  await writeFile(temp, renderReport(facts, opening, openingCalls, gate));
   await rename(temp, file);
   return { file, facts, opening, openingCalls };
 }
