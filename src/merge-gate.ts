@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFile, mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ghBin, gitBin } from './bin.ts';
-import { DEFAULT_SONAR_PROJECT } from './sonar.ts';
+import { DEFAULT_SONAR_PROJECT, fetchGateStatus } from './sonar.ts';
 import { VERIFY_RUNS } from './verifier.ts';
 
 export const GATE_POLL_MS = 20_000;
@@ -76,16 +76,6 @@ function prNumberFromUrl(url: string): number | undefined {
   return Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-function failedConditions(body: unknown): string[] {
-  const status = (body as { projectStatus?: { conditions?: unknown } } | null)?.projectStatus;
-  const conditions = Array.isArray(status?.conditions) ? (status.conditions as Record<string, unknown>[]) : [];
-  const names: string[] = [];
-  for (const condition of conditions) {
-    if (condition?.status === 'ERROR' && typeof condition.metricKey === 'string') names.push(condition.metricKey);
-  }
-  return names;
-}
-
 type Poll = { state: 'OK' } | { state: 'ERROR'; conditions: string[] } | { state: 'pending' };
 
 export function createMergeGate(deps: MergeGateDeps): MergeGate {
@@ -108,18 +98,11 @@ export function createMergeGate(deps: MergeGateDeps): MergeGate {
   }
 
   async function poll(pr: number): Promise<Poll> {
-    const api = `https://sonarcloud.io/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}&pullRequest=${pr}`;
-    try {
-      const response = await doFetch(api, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!response.ok) return { state: 'pending' };
-      const body: unknown = await response.json();
-      const status = (body as { projectStatus?: { status?: unknown } } | null)?.projectStatus?.status;
-      if (status === 'OK') return { state: 'OK' };
-      if (status === 'ERROR') return { state: 'ERROR', conditions: failedConditions(body) };
-      return { state: 'pending' };
-    } catch {
-      return { state: 'pending' };
-    }
+    const result = await fetchGateStatus({ fetch: doFetch, projectKey, pullRequest: pr, timeoutMs: FETCH_TIMEOUT_MS });
+    if (!result.ok) return { state: 'pending' };
+    if (result.state === 'OK') return { state: 'OK' };
+    if (result.state === 'ERROR') return { state: 'ERROR', conditions: result.conditions };
+    return { state: 'pending' };
   }
 
   async function openPr(fix: GateFix): Promise<{ number: number; url: string; reused: boolean; merged: boolean }> {
